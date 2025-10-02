@@ -1,19 +1,25 @@
 // Package config: centralized runtime configuration (load/save/defaults).
+
 package config
 
 import "time"
 
 type Config struct {
-	// Transport
-	ServerURL         string        // ws(s)://host:port/path for iPhone app
-	ConnectTimeout    time.Duration // dial timeout
-	HeartbeatInterval time.Duration // ping interval
+	// Transport (iPhone)
+	ServerURL         string
+	ConnectTimeout    time.Duration
+	HeartbeatInterval time.Duration
+
+	// Local ingest (SwiftAgent → Go)
+	IngestAddr  string // e.g., "127.0.0.1:8787"
+	IngestPath  string // e.g., "/ingest"
+	IngestToken string // optional shared secret; empty = disabled
 
 	// Events
-	EventBuffer int // channel buffer size for keystrokes
+	EventBuffer int
 
 	// Context
-	RollingBufferRunes int // runes to retain for resync snapshots
+	RollingBufferRunes int
 }
 
 func Default() Config {
@@ -21,6 +27,9 @@ func Default() Config {
 		ServerURL:          "ws://127.0.0.1:8080/stream",
 		ConnectTimeout:     3 * time.Second,
 		HeartbeatInterval:  2 * time.Second,
+		IngestAddr:         "127.0.0.1:8787",
+		IngestPath:         "/ingest",
+		IngestToken:        "", // set later for hardening
 		EventBuffer:        100,
 		RollingBufferRunes: 300,
 	}

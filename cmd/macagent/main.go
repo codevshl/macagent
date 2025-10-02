@@ -46,13 +46,38 @@ func main() {
 	buf := appctx.NewBuffer(cfg.RollingBufferRunes)
 	syncProv := appctx.NewSyncProvider(buf)
 
-	// Transport
-	client := transport.NewWebSocketClient(cfg, logger)
-	if err := client.Connect(); err != nil {
-		logger.Error("Failed to connect to iPhone", "err", err)
+	ingest := transport.NewIngestServer(cfg, logger, eventChan)
+	if err := ingest.Start(); err != nil {
+		logger.Error("Failed to start ingest server", "err", err)
 		os.Exit(1)
 	}
-	client.StartHeartbeat(cfg.HeartbeatInterval)
+
+	// Transport to iPhone
+	client := transport.NewWebSocketClient(cfg, logger)
+
+	// ⬇️ CHANGE: try to connect but do not exit on failure
+	if err := client.Connect(); err != nil {
+		logger.Warn("iPhone WS not available yet; will retry in background", "err", err)
+	} else {
+		client.StartHeartbeat(cfg.HeartbeatInterval)
+	}
+
+	// ⬇️ NEW: background reconnect loop (non-blocking)
+	go func() {
+		for {
+			if client.IsConnected() { // add a small helper or check internal state
+				time.Sleep(3 * time.Second)
+				continue
+			}
+			if err := client.ReconnectWithBackoff(cfg, 5); err != nil {
+				logger.Warn("reconnect attempt failed; will retry", "err", err)
+				time.Sleep(2 * time.Second)
+				continue
+			}
+			logger.Info("iPhone WS connected (after retry)")
+			client.StartHeartbeat(cfg.HeartbeatInterval)
+		}
+	}()
 
 	// Register inbound handler
 	client.SetHandlers(&inbound{logger: logger, client: client, syncProv: syncProv})
@@ -82,20 +107,20 @@ func main() {
 	}()
 
 	// Mock generator until Swift capture is wired
-	go func() {
-		for {
-			ev := events.KeystrokeEvent{
-				Type:      "keystroke",
-				Seq:       events.NextSeq(),
-				Timestamp: time.Now().UnixMilli(),
-				Code:      "KeyA",
-				Char:      "a",
-				Action:    events.ActionDown,
-			}
-			eventChan <- ev
-			time.Sleep(1 * time.Second)
-		}
-	}()
+	// go func() {
+	// 	for {
+	// 		ev := events.KeystrokeEvent{
+	// 			Type:      "keystroke",
+	// 			Seq:       events.NextSeq(),
+	// 			Timestamp: time.Now().UnixMilli(),
+	// 			Code:      "KeyA",
+	// 			Char:      "a",
+	// 			Action:    events.ActionDown,
+	// 		}
+	// 		eventChan <- ev
+	// 		time.Sleep(1 * time.Second)
+	// 	}
+	// }()
 
 	// Graceful shutdown
 	sig := make(chan os.Signal, 1)
@@ -103,5 +128,6 @@ func main() {
 	<-sig
 
 	logger.Info("Shutting down MacAgent")
+	ingest.Stop()
 	client.Close()
 }

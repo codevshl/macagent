@@ -110,3 +110,7 @@ func (c *WebSocketClient) Close() {
 	c.running = false
 	c.logger.Info("WebSocket closed")
 }
+
+func (c *WebSocketClient) IsConnected() bool {
+	return c != nil && c.running && c.conn != nil
+}
